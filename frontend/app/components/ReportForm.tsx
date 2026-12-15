@@ -28,7 +28,8 @@ const SIMILAR = "Review Similar Request";
 const REVIEW = "Review & Submit";
 const FALLBACK_STEPS = [TYPE, CONTACT, DETAILS, SIMILAR, REVIEW];
 
-const EMPTY_CONTACT: Contact = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
+// Anonymous by default: the contact fields stay hidden until the user answers "No".
+const EMPTY_CONTACT: Contact = { anonymous: true, firstName: "", lastName: "", email: "", phone: "", extension: "" };
 const CONTACT_FIELDS = ["anonymous", "firstName", "lastName", "email", "phone", "extension"];
 
 const primaryButton =
@@ -211,7 +212,8 @@ export function ReportForm() {
     setSubmitting(true);
     try {
       const report = await submitReport({
-        contact,
+        // Details typed before switching back to anonymous stay in state but are never sent.
+        contact: contact.anonymous ? EMPTY_CONTACT : contact,
         location: { address: location.address, latitude: location.latitude, longitude: location.longitude },
         answers,
       });
