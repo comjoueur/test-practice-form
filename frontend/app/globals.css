@@ -1,17 +1,83 @@
 @import "tailwindcss";
 
+/*
+ * Palette inspired by Los Angeles civic design: a deep navy and civic blue,
+ * with the green, gold and red of the city flag used as accents.
+ */
+@theme {
+  --color-navy-950: #071a30;
+  --color-navy-900: #0c2742;
+  --color-navy-800: #123456;
+  --color-civic-700: #0b4f8a;
+  --color-civic-600: #0f62a8;
+  --color-civic-100: #dcebf8;
+  --color-civic-50: #f0f6fc;
+  --color-flag-green: #0a8a4a;
+  --color-flag-gold: #f9c623;
+  --color-flag-red: #d3262f;
+  --color-sand-50: #faf8f4;
+  --color-sand-100: #f2eee6;
+  --color-sand-200: #e3ddd0;
+  --color-ink: #17212b;
+  --color-ink-soft: #4d5b6a;
+  --font-sans: "Public Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
 :root {
   color-scheme: light;
-  background: #f8fafc;
-  color: #111827;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 body {
   margin: 0;
+  background: var(--color-sand-50);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-a {
-  color: inherit;
+/* One visible focus style everywhere, for keyboard users. */
+:focus-visible {
+  outline: 3px solid var(--color-flag-gold);
+  outline-offset: 2px;
+}
+
+/* The three flag colours as a thin band. */
+.flag-stripe {
+  height: 6px;
+  background: linear-gradient(
+    to right,
+    var(--color-flag-green) 0 33.33%,
+    var(--color-flag-gold) 33.33% 66.66%,
+    var(--color-flag-red) 66.66% 100%
+  );
+}
+
+/* In the components layer so Tailwind utilities (widths, radii) can override it. */
+@layer components {
+  .field-input {
+    width: 100%;
+    border-radius: 0.375rem;
+    border: 1px solid #8794a3;
+    background: #fff;
+    padding: 0.625rem 0.75rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: var(--color-ink);
+  }
+
+  .field-input:hover {
+    border-color: var(--color-civic-600);
+  }
+
+  .field-input[aria-invalid="true"] {
+    border-color: var(--color-flag-red);
+    box-shadow: inset 3px 0 0 var(--color-flag-red);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

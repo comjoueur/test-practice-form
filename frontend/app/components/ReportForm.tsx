@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AddressCandidate,
   type Answer,
@@ -15,7 +15,10 @@ import {
   submitReport,
   visibleQuestions,
 } from "@/lib/api";
-import { QuestionField, inputClass } from "./QuestionField";
+import { ContactStep } from "./ContactStep";
+import { LocationField } from "./LocationField";
+import { QuestionField } from "./QuestionField";
+import { Stepper } from "./Stepper";
 
 /** Step names as the original form config uses them. */
 const TYPE = "Request Type";
@@ -24,20 +27,44 @@ const DETAILS = "Request Details";
 const SIMILAR = "Review Similar Request";
 const REVIEW = "Review & Submit";
 const FALLBACK_STEPS = [TYPE, CONTACT, DETAILS, SIMILAR, REVIEW];
+
 const EMPTY_CONTACT: Contact = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
 const CONTACT_FIELDS = ["anonymous", "firstName", "lastName", "email", "phone", "extension"];
 
 const primaryButton =
-  "rounded-md bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-civic-600 px-5 py-2.5 text-base font-semibold text-white hover:bg-civic-700 disabled:cursor-not-allowed disabled:opacity-60";
 const secondaryButton =
-  "rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-civic-600 bg-white px-5 py-2.5 text-base font-semibold text-civic-700 hover:bg-civic-50 disabled:cursor-not-allowed disabled:opacity-60";
+const linkButton = "text-sm font-semibold text-civic-700 underline underline-offset-2 hover:text-navy-900";
+const card = "rounded-lg border border-sand-200 bg-white shadow-sm";
 
 function isEmpty(value: Answer | undefined): boolean {
   return value === undefined || value.length === 0;
 }
 
-function ErrorText({ children }: { children?: string }) {
-  return children ? <span className="mt-1 block text-sm font-normal text-red-600">{children}</span> : null;
+function ReviewCard({ title, onEdit, children }: { title: string; onEdit?: () => void; children: ReactNode }) {
+  return (
+    <section className="rounded-lg border border-sand-200">
+      <div className="flex items-center justify-between gap-3 border-b border-sand-200 bg-sand-100 px-4 py-2.5">
+        <h3 className="text-base font-bold text-navy-900">{title}</h3>
+        {onEdit && (
+          <button type="button" className={linkButton} onClick={onEdit}>
+            Edit<span className="sr-only"> {title}</span>
+          </button>
+        )}
+      </div>
+      <dl className="grid gap-x-6 gap-y-3 px-4 py-4 text-sm sm:grid-cols-2">{children}</dl>
+    </section>
+  );
+}
+
+function ReviewRow({ term, detail }: { term: string; detail: string }) {
+  return (
+    <div>
+      <dt className="text-ink-soft">{term}</dt>
+      <dd className="mt-0.5 whitespace-pre-wrap break-words font-semibold">{detail}</dd>
+    </div>
+  );
 }
 
 export function ReportForm() {
@@ -57,12 +84,24 @@ export function ReportForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [reportId, setReportId] = useState<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     getForm()
       .then(setForm)
       .catch((error: unknown) => setLoadError(error instanceof ApiError ? error.message : "Could not load the form."));
   }, []);
+
+  // Move focus to the step heading whenever the step changes, so keyboard and
+  // screen-reader users land at the top of the new step.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus();
+  }, [step, reportId]);
 
   const shown = useMemo(
     () => (form ? visibleQuestions(form, answers).filter((q) => !q.hidden) : []),
@@ -71,6 +110,20 @@ export function ReportForm() {
 
   function setContactField<K extends keyof Contact>(key: K, value: Contact[K]) {
     setContact((current) => ({ ...current, [key]: value }));
+  }
+
+  function reset() {
+    setContact(EMPTY_CONTACT);
+    setAnswers({});
+    setAddressQuery("");
+    setCandidates(null);
+    setLocation(null);
+    setErrors({});
+    setFormError(null);
+    setSimilar(null);
+    setSimilarSkipped(false);
+    setReportId(null);
+    setStep(CONTACT);
   }
 
   async function onSearchAddress() {
@@ -97,13 +150,13 @@ export function ReportForm() {
     if (step === CONTACT) {
       if (contact.anonymous === null) found.anonymous = "Choose Yes or No.";
       if (contact.anonymous === false) {
-        if (!contact.firstName.trim()) found.firstName = "First name is required.";
-        if (!contact.lastName.trim()) found.lastName = "Last name is required.";
+        if (!contact.firstName.trim()) found.firstName = "Enter your first name.";
+        if (!contact.lastName.trim()) found.lastName = "Enter your last name.";
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) found.email = "Enter a valid email address.";
       }
     }
     if (step === DETAILS) {
-      if (!location) found.address = "Search for the address and choose a match.";
+      if (!location) found.address = "Verify the address and choose a match.";
       for (const q of shown) {
         const value = answers[q.id];
         if (isEmpty(value)) {
@@ -179,244 +232,221 @@ export function ReportForm() {
 
   if (loadError) {
     return (
-      <p role="alert" className="rounded-lg border border-red-200 bg-white p-6 text-sm text-red-700">
-        {loadError} The questions are loaded live, so the form cannot be shown right now.
-      </p>
-    );
-  }
-  if (!form) return <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading form…</p>;
-
-  // All five steps show at first; the similar-request step disappears once it is skipped.
-  const steps = (form.allSteps.length > 0 ? form.allSteps : FALLBACK_STEPS).filter(
-    (label) => !(label === SIMILAR && similarSkipped),
-  );
-
-  if (reportId !== null) {
-    return (
-      <div className="rounded-lg border border-slate-200 bg-white p-6">
-        <h2 className="text-lg font-semibold">Report saved</h2>
-        <p className="mt-2 text-sm text-slate-700">
-          Reference <strong>#{reportId}</strong>. It was stored in this demo&apos;s own database and was not sent to the
-          city.
+      <div role="alert" className={`${card} border-l-4 border-l-flag-red p-6`}>
+        <h2 className="text-lg font-bold text-navy-900">The form could not be loaded</h2>
+        <p className="mt-2 text-ink-soft">
+          {loadError} The questions are loaded live, so the form cannot be shown right now.
         </p>
-        <button
-          type="button"
-          className={`${secondaryButton} mt-4`}
-          onClick={() => {
-            setContact(EMPTY_CONTACT);
-            setAnswers({});
-            setAddressQuery("");
-            setCandidates(null);
-            setLocation(null);
-            setErrors({});
-            setSimilar(null);
-            setSimilarSkipped(false);
-            setStep(CONTACT);
-            setReportId(null);
-          }}
-        >
-          Start another report
+        <button type="button" className={`${secondaryButton} mt-4`} onClick={() => window.location.reload()}>
+          Try again
         </button>
       </div>
     );
   }
 
+  if (!form) {
+    return (
+      <div className={`${card} p-6`} aria-busy="true">
+        <p className="sr-only" role="status">
+          Loading form…
+        </p>
+        <div className="flex animate-pulse flex-col gap-4" aria-hidden="true">
+          <div className="h-8 rounded bg-sand-100" />
+          <div className="h-5 w-2/3 rounded bg-sand-100" />
+          <div className="h-11 rounded bg-sand-100" />
+          <div className="h-11 rounded bg-sand-100" />
+        </div>
+      </div>
+    );
+  }
+
+  // All five steps show at first; the similar-request step disappears once it is skipped.
+  const steps = (form.allSteps.length > 0 ? form.allSteps : FALLBACK_STEPS).filter(
+    (label) => !(label === SIMILAR && similarSkipped),
+  );
+  const errorCount = Object.values(errors).filter(Boolean).length;
+
+  if (reportId !== null) {
+    return (
+      <div className={`${card} overflow-hidden`}>
+        <div className="h-1.5 bg-flag-green" />
+        <div className="p-6 sm:p-8">
+          <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-flag-green text-2xl text-white">
+            ✓
+          </span>
+          <h2 ref={headingRef} tabIndex={-1} className="mt-4 text-2xl font-extrabold text-navy-900 outline-none">
+            Report saved
+          </h2>
+          <p className="mt-2 text-ink-soft">
+            Your reference number is <strong className="text-ink">#{reportId}</strong>.
+          </p>
+          <p className="mt-4 rounded-md border border-civic-100 bg-civic-50 p-3 text-sm">
+            This is a practice demo. The report was stored in the demo&apos;s own database and was{" "}
+            <strong>not sent to the City</strong>.
+          </p>
+          <button type="button" className={`${secondaryButton} mt-6`} onClick={reset}>
+            Start another report
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5 rounded-lg border border-slate-200 bg-white p-6">
-      <div>
-        <p className="text-sm font-semibold">{form.caseType}</p>
-        {form.description && <p className="mt-1 text-sm text-slate-600">{form.description}</p>}
+    <form onSubmit={onSubmit} noValidate className={`${card} overflow-hidden`}>
+      <div className="border-b border-sand-200 bg-sand-100 px-5 py-5 sm:px-8">
+        <Stepper steps={steps} current={step} />
       </div>
 
-      <ol className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        {steps.map((label, index) => (
-          <li
-            key={label}
-            aria-current={label === step ? "step" : undefined}
-            className={label === step ? "font-semibold text-orange-700" : "text-slate-500"}
-          >
-            {index + 1}. {label}
-            {index < steps.indexOf(step) && " ✓"}
-          </li>
-        ))}
-      </ol>
-
-      {step === CONTACT && (
-        <>
-          <label className="block text-sm font-medium">
-            Request Anonymously
-            <select
-              className={inputClass}
-              value={contact.anonymous === null ? "" : contact.anonymous ? "Yes" : "No"}
-              onChange={(e) => setContactField("anonymous", e.target.value === "" ? null : e.target.value === "Yes")}
-            >
-              <option value="">Select…</option>
-              <option>Yes</option>
-              <option>No</option>
-            </select>
-            <ErrorText>{errors.anonymous}</ErrorText>
-          </label>
-          {contact.anonymous === false && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-medium">
-                First Name
-                <input className={inputClass} maxLength={80} value={contact.firstName} onChange={(e) => setContactField("firstName", e.target.value)} />
-                <ErrorText>{errors.firstName}</ErrorText>
-              </label>
-              <label className="block text-sm font-medium">
-                Last Name
-                <input className={inputClass} maxLength={80} value={contact.lastName} onChange={(e) => setContactField("lastName", e.target.value)} />
-                <ErrorText>{errors.lastName}</ErrorText>
-              </label>
-              <label className="block text-sm font-medium sm:col-span-2">
-                Email
-                <input className={inputClass} type="email" maxLength={200} value={contact.email} onChange={(e) => setContactField("email", e.target.value)} />
-                <ErrorText>{errors.email}</ErrorText>
-              </label>
-              <label className="block text-sm font-medium">
-                Phone Number <span className="font-normal text-slate-500">(optional)</span>
-                <input className={inputClass} type="tel" maxLength={30} value={contact.phone} onChange={(e) => setContactField("phone", e.target.value)} />
-                <ErrorText>{errors.phone}</ErrorText>
-              </label>
-              <label className="block text-sm font-medium">
-                Extension <span className="font-normal text-slate-500">(optional)</span>
-                <input className={inputClass} maxLength={10} value={contact.extension} onChange={(e) => setContactField("extension", e.target.value)} />
-                <ErrorText>{errors.extension}</ErrorText>
-              </label>
-            </div>
-          )}
-        </>
-      )}
-
-      {step === DETAILS && (
-        <>
-          <div className="text-sm">
-            <label className="block font-medium" htmlFor="address">
-              Location Of Issue
-            </label>
-            <div className="mt-1 flex gap-2">
-              <input
-                id="address"
-                className={`${inputClass} mt-0`}
-                maxLength={200}
-                placeholder="Street address"
-                value={addressQuery}
-                onChange={(e) => setAddressQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    if (addressQuery.trim().length >= 3) void onSearchAddress();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={searching || addressQuery.trim().length < 3}
-                onClick={onSearchAddress}
-              >
-                {searching ? "Searching…" : "Verify"}
-              </button>
-            </div>
-            <ErrorText>{errors.address}</ErrorText>
-            {candidates?.length === 0 && <p className="mt-2 text-slate-600">No matching address was found.</p>}
-            {candidates && candidates.length > 0 && (
-              <ul className="mt-2 flex flex-col gap-1">
-                {candidates.map((candidate) => (
-                  <li key={`${candidate.address}-${candidate.latitude}-${candidate.longitude}`}>
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name="candidate"
-                        className="mt-0.5"
-                        checked={location === candidate}
-                        onChange={() => setLocation(candidate)}
-                      />
-                      {candidate.address}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* As in the original, the questions appear only after an address is verified. */}
-          {location ? (
-            shown.map((q) => (
-              <QuestionField
-                key={q.id}
-                question={q}
-                value={answers[q.id]}
-                error={errors[q.id]}
-                onChange={(value) => setAnswers((current) => ({ ...current, [q.id]: value }))}
-              />
-            ))
-          ) : (
-            <p className="text-sm text-slate-500">The questions appear after the address is verified.</p>
-          )}
-        </>
-      )}
-
-      {step === SIMILAR && similar && (
-        <div className="text-sm">
-          <p className="font-medium">{similar.count} similar open request(s) were found near this location.</p>
-          <p className="mt-1 text-slate-600">Check whether your issue is already reported before continuing.</p>
-          <ul className="mt-3 flex flex-col gap-2">
-            {similar.requests.map((request, index) => (
-              <li key={index} className="overflow-x-auto rounded-md border border-slate-200 p-3">
-                <pre className="whitespace-pre-wrap break-words text-xs">{JSON.stringify(request, null, 2)}</pre>
-              </li>
-            ))}
-          </ul>
+      <div className="flex flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
+        <div>
+          <p className="text-sm font-semibold text-civic-700">{form.caseType}</p>
+          <h2 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-extrabold text-navy-900 outline-none">
+            {step}
+          </h2>
+          {step === CONTACT && form.description && <p className="mt-2 text-ink-soft">{form.description}</p>}
         </div>
-      )}
 
-      {step === REVIEW && (
-        <>
-          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-            {[
-              ["Contact", contact.anonymous ? "Anonymous" : `${contact.firstName} ${contact.lastName}`],
-              ...(contact.anonymous
-                ? []
-                : [
-                    ["Email", contact.email],
-                    ["Phone Number", [contact.phone, contact.extension && `ext. ${contact.extension}`].filter(Boolean).join(" ") || "—"],
-                  ]),
-              ["Location Of Issue", location?.address ?? "—"],
-              ...shown.map((q) => {
-                const value = answers[q.id];
-                return [q.label, isEmpty(value) ? "—" : Array.isArray(value) ? value.join(", ") : value];
-              }),
-            ].map(([term, detail]) => (
-              <div key={term}>
-                <dt className="text-slate-500">{term}</dt>
-                <dd className="whitespace-pre-wrap break-words font-medium">{detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      )}
-
-      {formError && (
-        <p role="alert" className="text-sm text-red-600">
-          {formError}
-        </p>
-      )}
-
-      <div className="flex justify-between gap-3">
-        {step !== CONTACT ? (
-          <button
-            type="button"
-            className={secondaryButton}
-            onClick={() => setStep(steps[Math.max(steps.indexOf(step) - 1, steps.indexOf(CONTACT))])}
-          >
-            Back
-          </button>
-        ) : (
-          <span />
+        {errorCount > 0 && (
+          <div role="alert" className="rounded-md border border-flag-red bg-red-50 px-4 py-3 text-sm font-medium text-flag-red">
+            {errorCount === 1 ? "There is 1 field to fix below." : `There are ${errorCount} fields to fix below.`}
+          </div>
         )}
+
+        {step === CONTACT && <ContactStep contact={contact} errors={errors} onChange={setContactField} />}
+
+        {step === DETAILS && (
+          <>
+            <LocationField
+              query={addressQuery}
+              onQueryChange={setAddressQuery}
+              candidates={candidates}
+              selected={location}
+              onSelect={setLocation}
+              searching={searching}
+              error={errors.address}
+              onSearch={onSearchAddress}
+            />
+
+            {/* As in the original, the questions appear only after an address is verified. */}
+            {location ? (
+              <div className="flex flex-col gap-6 border-t border-sand-200 pt-6">
+                {shown.map((q) => (
+                  <QuestionField
+                    key={q.id}
+                    question={q}
+                    value={answers[q.id]}
+                    error={errors[q.id]}
+                    onChange={(value) => setAnswers((current) => ({ ...current, [q.id]: value }))}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-md border border-dashed border-sand-200 bg-sand-50 p-4 text-sm text-ink-soft">
+                The rest of the questions appear once the address is verified.
+              </p>
+            )}
+          </>
+        )}
+
+        {step === SIMILAR && similar && (
+          <div>
+            <p className="font-semibold">
+              {similar.count === 1
+                ? "1 similar open request was found near this location."
+                : `${similar.count} similar open requests were found near this location.`}
+            </p>
+            <p className="mt-1 text-sm text-ink-soft">
+              Check whether your issue has already been reported before you continue.
+            </p>
+            <ul className="mt-4 flex flex-col gap-3">
+              {similar.requests.map((request, index) => (
+                <li key={index} className="rounded-md border border-sand-200 bg-sand-50 p-3">
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words text-xs">
+                    {JSON.stringify(request, null, 2)}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {step === REVIEW && (
+          <div className="flex flex-col gap-4">
+            <p className="text-ink-soft">Check your answers before you submit.</p>
+            <ReviewCard title="Request Type">
+              <ReviewRow term="Type" detail={form.caseType} />
+              {form.category && <ReviewRow term="Category" detail={form.category} />}
+            </ReviewCard>
+            <ReviewCard title="Request Details" onEdit={() => setStep(DETAILS)}>
+              <ReviewRow term="Location Of Issue" detail={location?.address ?? "—"} />
+              {shown.map((q) => {
+                const value = answers[q.id];
+                return (
+                  <ReviewRow
+                    key={q.id}
+                    term={q.label}
+                    detail={isEmpty(value) ? "N/A" : Array.isArray(value) ? value.join(", ") : value}
+                  />
+                );
+              })}
+            </ReviewCard>
+            <ReviewCard title="Contact Details" onEdit={() => setStep(CONTACT)}>
+              {contact.anonymous ? (
+                <ReviewRow term="Request Anonymously" detail="Yes" />
+              ) : (
+                <>
+                  <ReviewRow term="First Name" detail={contact.firstName} />
+                  <ReviewRow term="Last Name" detail={contact.lastName} />
+                  <ReviewRow term="Email" detail={contact.email} />
+                  <ReviewRow
+                    term="Phone Number"
+                    detail={[contact.phone, contact.extension && `ext. ${contact.extension}`].filter(Boolean).join(" ") || "N/A"}
+                  />
+                </>
+              )}
+            </ReviewCard>
+          </div>
+        )}
+
+        {formError && (
+          <p role="alert" className="rounded-md border border-flag-red bg-red-50 px-4 py-3 text-sm font-medium text-flag-red">
+            {formError}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col-reverse gap-3 border-t border-sand-200 bg-sand-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
+          {step !== CONTACT && (
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => setStep(steps[Math.max(steps.indexOf(step) - 1, steps.indexOf(CONTACT))])}
+            >
+              Back
+            </button>
+          )}
+          {step === REVIEW && (
+            <button
+              type="button"
+              className={`${linkButton} min-h-11 px-2`}
+              onClick={() => {
+                if (window.confirm("Cancel this request? Your answers will be cleared.")) reset();
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
         <button type="submit" disabled={submitting || checkingSimilar} className={primaryButton}>
-          {checkingSimilar ? "Checking similar requests…" : step !== REVIEW ? "Next" : submitting ? "Submitting…" : "Submit"}
+          {checkingSimilar
+            ? "Checking similar requests…"
+            : step !== REVIEW
+              ? "Next"
+              : submitting
+                ? "Submitting…"
+                : "Submit request"}
         </button>
       </div>
     </form>
