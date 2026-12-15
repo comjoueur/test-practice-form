@@ -111,7 +111,7 @@ export function ReportForm() {
     detailsStep: DETAILS,
     step,
     setStep,
-    data: { contact, addressQuery, candidates, location, answers, similarSkipped },
+    data: { contact, location, answers, similarSkipped },
     emptyContact: EMPTY_CONTACT,
     done: reportId !== null,
     // The lookup result is not saved, so after a restore this step has nothing
@@ -119,8 +119,6 @@ export function ReportForm() {
     isBlocked: (name) => name === SIMILAR && (!similar || similarSkipped),
     restore: (draft) => {
       setContact(draft.contact);
-      setAddressQuery(draft.addressQuery);
-      setCandidates(draft.candidates);
       setLocation(draft.location);
       setAnswers(draft.answers);
       setSimilarSkipped(draft.similarSkipped);

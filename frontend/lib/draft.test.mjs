@@ -19,13 +19,12 @@ import {
 const STEPS = ["Contact Details", "Request Details", "Review Similar Request", "Review & Submit"];
 const [CONTACT, DETAILS, SIMILAR, REVIEW] = STEPS;
 const NOW = 1_800_000_000_000;
-const EMPTY_CONTACT = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
-const EMPTY = { contact: EMPTY_CONTACT, addressQuery: "", candidates: null, location: null, answers: {}, similarSkipped: false };
-const PLACE = { address: "200 N MAIN ST", latitude: 34.05, longitude: -118.24, score: 100 };
+// The form's default: anonymous is pre-selected.
+const EMPTY_CONTACT = { anonymous: true, firstName: "", lastName: "", email: "", phone: "", extension: "" };
+const EMPTY = { contact: EMPTY_CONTACT, location: null, answers: {}, similarSkipped: false };
+const PLACE = { address: "200 N MAIN ST", latitude: 34.05, longitude: -118.24, score: 100, inCity: "YES" };
 const FILLED = {
   contact: { ...EMPTY_CONTACT, anonymous: false, firstName: "Ada", lastName: "Lovelace", email: "ada@example.com" },
-  addressQuery: "200 n main",
-  candidates: [PLACE],
   location: PLACE,
   answers: { q4: "No", q15: ["Monitors"] },
   similarSkipped: true,
@@ -75,17 +74,16 @@ test("resolveStep falls back past a step that cannot be shown", () => {
 
 test("hasProgress ignores an untouched form, whatever its default contact is", () => {
   assert.equal(hasProgress(EMPTY, EMPTY_CONTACT), false);
-  const preset = { ...EMPTY_CONTACT, anonymous: true };
-  assert.equal(hasProgress({ ...EMPTY, contact: preset }, preset), false);
-  assert.equal(hasProgress({ ...EMPTY, addressQuery: "   " }, EMPTY_CONTACT), false);
+  const unset = { ...EMPTY_CONTACT, anonymous: null };
+  assert.equal(hasProgress({ ...EMPTY, contact: unset }, unset), false);
   assert.equal(hasProgress({ ...EMPTY, answers: { q4: "", q15: [] } }, EMPTY_CONTACT), false);
   assert.equal(hasProgress({ ...EMPTY, similarSkipped: true }, EMPTY_CONTACT), false);
 });
 
 test("hasProgress notices anything typed or chosen", () => {
-  assert.equal(hasProgress({ ...EMPTY, contact: { ...EMPTY_CONTACT, anonymous: true } }, EMPTY_CONTACT), true);
+  // Choosing "No" (include my details) is a change from the anonymous default.
+  assert.equal(hasProgress({ ...EMPTY, contact: { ...EMPTY_CONTACT, anonymous: false } }, EMPTY_CONTACT), true);
   assert.equal(hasProgress({ ...EMPTY, contact: { ...EMPTY_CONTACT, phone: "5" } }, EMPTY_CONTACT), true);
-  assert.equal(hasProgress({ ...EMPTY, addressQuery: "200" }, EMPTY_CONTACT), true);
   assert.equal(hasProgress({ ...EMPTY, location: PLACE }, EMPTY_CONTACT), true);
   assert.equal(hasProgress({ ...EMPTY, answers: { q4: "No" } }, EMPTY_CONTACT), true);
 });
@@ -104,8 +102,7 @@ test("buildDraft keeps only the fields worth saving", () => {
   const noisy = { ...FILLED, errors: { email: "bad" }, similar: { count: 3 }, submitting: true };
   const draft = buildDraft(noisy, { caseType: "X", step: DETAILS, furthest: DETAILS, now: NOW });
   assert.deepEqual(Object.keys(draft).sort(), [
-    "addressQuery", "answers", "candidates", "caseType", "contact", "furthest",
-    "location", "savedAt", "similarSkipped", "step", "version",
+    "answers", "caseType", "contact", "furthest", "location", "savedAt", "similarSkipped", "step", "version",
   ]);
 });
 
@@ -116,13 +113,14 @@ test("unusable drafts are rejected", () => {
   assert.equal(parseDraft("[]", context()), null);
   assert.equal(parseDraft("null", context()), null);
   assert.equal(parseDraft(saved({ version: DRAFT_VERSION + 1 }), context()), null);
+  assert.equal(parseDraft(saved({ version: 1, addressQuery: "200 n main", candidates: [PLACE] }), context()), null);
   assert.equal(parseDraft(saved({ caseType: "Graffiti Removal" }), context()), null);
   assert.equal(parseDraft(saved({ step: "Request Type" }), context()), null);
   assert.equal(parseDraft(saved({ savedAt: "yesterday" }), context()), null);
   assert.equal(parseDraft(saved({ contact: { anonymous: "yes" } }), context()), null);
   assert.equal(parseDraft(saved({ answers: [] }), context()), null);
   assert.equal(parseDraft(saved({ location: { address: "x" } }), context()), null);
-  assert.equal(parseDraft(saved({ addressQuery: 5 }), context()), null);
+  assert.equal(parseDraft(saved({ similarSkipped: "no" }), context()), null);
 });
 
 test("drafts expire after 24 hours", () => {
@@ -153,16 +151,11 @@ test("the step is never past the furthest step, and a bad furthest falls back to
   assert.equal(parseDraft(saved({ step: DETAILS, furthest: "nope" }), context()).furthest, DETAILS);
 });
 
-test("malformed candidates are dropped without losing the draft", () => {
-  const draft = parseDraft(saved({ candidates: [PLACE, { address: 1 }, null] }), context());
-  assert.equal(draft.candidates.length, 1);
-  assert.equal(parseDraft(saved({ candidates: "x" }), context()).candidates, null);
-});
-
-test("the restored location is the same object as its candidate", () => {
-  const other = { ...PLACE, address: "200 S MAIN ST", latitude: 34.04 };
-  const draft = parseDraft(saved({ candidates: [other, PLACE] }), context());
-  assert.equal(draft.location, draft.candidates[1]);
+test("the restored location keeps what the address field needs, and nothing else", () => {
+  const draft = parseDraft(saved({ location: { ...PLACE, extra: "x" }, addressQuery: "typed", candidates: [PLACE] }), context());
+  assert.deepEqual(draft.location, { ...PLACE, councilDistrict: undefined });
+  assert.equal("addressQuery" in draft, false);
+  assert.equal("candidates" in draft, false);
 });
 
 test("describeAge", () => {

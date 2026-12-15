@@ -11,7 +11,8 @@
  */
 import type { AddressCandidate, Answer, Answers, Contact } from "./api";
 
-export const DRAFT_VERSION = 1;
+/** v2: the address is just the chosen location (no typed query or candidate list). */
+export const DRAFT_VERSION = 2;
 /** One key, versioned, so a future shape change simply ignores old drafts. */
 export const DRAFT_KEY = `report-form-draft:v${DRAFT_VERSION}`;
 export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -23,8 +24,7 @@ export const STEP_PARAM = "step";
 /** The part of the form state worth keeping. Errors, loading flags and lookups are not. */
 export interface DraftData {
   contact: Contact;
-  addressQuery: string;
-  candidates: AddressCandidate[] | null;
+  /** The verified address. Text typed into the address field before choosing one is not kept. */
   location: AddressCandidate | null;
   answers: Answers;
   similarSkipped: boolean;
@@ -73,8 +73,6 @@ export function resolveStep(
 function pick(data: DraftData): DraftData {
   return {
     contact: data.contact,
-    addressQuery: data.addressQuery,
-    candidates: data.candidates,
     location: data.location,
     answers: data.answers,
     similarSkipped: data.similarSkipped,
@@ -95,7 +93,7 @@ export function hasProgress(data: DraftData, emptyContact: Contact): boolean {
   const contact = data.contact as unknown as Record<string, unknown>;
   const empty = emptyContact as unknown as Record<string, unknown>;
   if (Object.keys(empty).some((key) => contact[key] !== empty[key])) return true;
-  if (data.addressQuery.trim() !== "" || data.location !== null) return true;
+  if (data.location !== null) return true;
   return Object.values(data.answers).some((answer) => answer.length > 0);
 }
 
@@ -176,7 +174,7 @@ export function parseDraft(raw: string | null, context: DraftContext): Draft | n
   if (typeof step !== "string" || !context.steps.includes(step)) return null;
 
   const contact = parseContact(value.contact);
-  if (!contact || typeof value.addressQuery !== "string" || typeof value.similarSkipped !== "boolean") return null;
+  if (!contact || typeof value.similarSkipped !== "boolean") return null;
   if (!isRecord(value.answers)) return null;
 
   let location: AddressCandidate | null = null;
@@ -184,21 +182,6 @@ export function parseDraft(raw: string | null, context: DraftContext): Draft | n
     location = parseCandidate(value.location);
     if (!location) return null;
   }
-  let candidates: AddressCandidate[] | null = null;
-  if (Array.isArray(value.candidates)) {
-    candidates = value.candidates.map(parseCandidate).filter((c): c is AddressCandidate => c !== null);
-  }
-
-  // The address picker marks the chosen match by identity, so the restored
-  // location has to be the very object that sits in the candidate list.
-  if (location && candidates) {
-    const chosen = location;
-    location =
-      candidates.find(
-        (c) => c.address === chosen.address && c.latitude === chosen.latitude && c.longitude === chosen.longitude,
-      ) ?? location;
-  }
-
   const known = new Set(context.questionIds);
   const answers: Answers = {};
   let dropped = false;
@@ -220,8 +203,6 @@ export function parseDraft(raw: string | null, context: DraftContext): Draft | n
     step: resolveStep(step, safeFurthest, context.steps),
     furthest: safeFurthest,
     contact,
-    addressQuery: value.addressQuery,
-    candidates,
     location,
     answers,
     similarSkipped: value.similarSkipped,
@@ -242,6 +223,8 @@ export function describeAge(savedAt: number, now: number): string {
 
 export function readStoredDraft(): string | null {
   try {
+    // Drafts written under an older key are never read again; do not leave them behind.
+    for (let old = 1; old < DRAFT_VERSION; old += 1) window.localStorage.removeItem(`report-form-draft:v${old}`);
     return window.localStorage.getItem(DRAFT_KEY);
   } catch {
     return null;
