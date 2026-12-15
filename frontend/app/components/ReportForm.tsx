@@ -11,13 +11,14 @@ import {
   type SimilarRequests,
   getForm,
   getSimilarRequests,
-  searchAddresses,
   submitReport,
   visibleQuestions,
 } from "@/lib/api";
+import { useFormProgress } from "@/lib/useFormProgress";
 import { ContactStep } from "./ContactStep";
 import { LocationField } from "./LocationField";
 import { QuestionField } from "./QuestionField";
+import { ResumeDialog } from "./ResumeDialog";
 import { Stepper } from "./Stepper";
 
 /** Step names as the original form config uses them. */
@@ -27,8 +28,11 @@ const DETAILS = "Request Details";
 const SIMILAR = "Review Similar Request";
 const REVIEW = "Review & Submit";
 const FALLBACK_STEPS = [TYPE, CONTACT, DETAILS, SIMILAR, REVIEW];
+/** The steps a visitor moves through; these are the ones that appear in the URL. */
+const WIZARD_STEPS = [CONTACT, DETAILS, SIMILAR, REVIEW];
 
-const EMPTY_CONTACT: Contact = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
+// Anonymous by default: the contact fields stay hidden until the user answers "No".
+const EMPTY_CONTACT: Contact = { anonymous: true, firstName: "", lastName: "", email: "", phone: "", extension: "" };
 const CONTACT_FIELDS = ["anonymous", "firstName", "lastName", "email", "phone", "extension"];
 
 const primaryButton =
@@ -74,9 +78,6 @@ export function ReportForm() {
   const [similarSkipped, setSimilarSkipped] = useState(false);
   const [checkingSimilar, setCheckingSimilar] = useState(false);
   const [contact, setContact] = useState<Contact>(EMPTY_CONTACT);
-  const [addressQuery, setAddressQuery] = useState("");
-  const [candidates, setCandidates] = useState<AddressCandidate[] | null>(null);
-  const [searching, setSearching] = useState(false);
   const [location, setLocation] = useState<AddressCandidate | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [similar, setSimilar] = useState<SimilarRequests | null>(null);
@@ -103,6 +104,27 @@ export function ReportForm() {
     headingRef.current?.focus();
   }, [step, reportId]);
 
+  // Step in the URL, saved progress in the browser, and the resume prompt.
+  const progress = useFormProgress({
+    form,
+    steps: WIZARD_STEPS,
+    detailsStep: DETAILS,
+    step,
+    setStep,
+    data: { contact, location, answers, similarSkipped },
+    emptyContact: EMPTY_CONTACT,
+    done: reportId !== null,
+    // The lookup result is not saved, so after a restore this step has nothing
+    // to show; the visitor lands on Request Details and Next runs it again.
+    isBlocked: (name) => name === SIMILAR && (!similar || similarSkipped),
+    restore: (draft) => {
+      setContact(draft.contact);
+      setLocation(draft.location);
+      setAnswers(draft.answers);
+      setSimilarSkipped(draft.similarSkipped);
+    },
+  });
+
   const shown = useMemo(
     () => (form ? visibleQuestions(form, answers).filter((q) => !q.hidden) : []),
     [form, answers],
@@ -113,10 +135,9 @@ export function ReportForm() {
   }
 
   function reset() {
+    progress.clear();
     setContact(EMPTY_CONTACT);
     setAnswers({});
-    setAddressQuery("");
-    setCandidates(null);
     setLocation(null);
     setErrors({});
     setFormError(null);
@@ -124,25 +145,6 @@ export function ReportForm() {
     setSimilarSkipped(false);
     setReportId(null);
     setStep(CONTACT);
-  }
-
-  async function onSearchAddress() {
-    setErrors((current) => ({ ...current, address: "" }));
-    setSearching(true);
-    setCandidates(null);
-    setLocation(null);
-    try {
-      const found = await searchAddresses(addressQuery.trim());
-      setCandidates(found);
-      if (found.length === 1) setLocation(found[0]);
-    } catch (error) {
-      setErrors((current) => ({
-        ...current,
-        address: error instanceof ApiError ? (error.fields.address ?? error.message) : "Address search failed.",
-      }));
-    } finally {
-      setSearching(false);
-    }
   }
 
   function validateStep(): Record<string, string> {
@@ -211,7 +213,8 @@ export function ReportForm() {
     setSubmitting(true);
     try {
       const report = await submitReport({
-        contact,
+        // Details typed before switching back to anonymous stay in state but are never sent.
+        contact: contact.anonymous ? EMPTY_CONTACT : contact,
         location: { address: location.address, latitude: location.latitude, longitude: location.longitude },
         answers,
       });
@@ -244,7 +247,7 @@ export function ReportForm() {
     );
   }
 
-  if (!form) {
+  if (!form || !progress.ready) {
     return (
       <div className={`${card} p-6`} aria-busy="true">
         <p className="sr-only" role="status">
@@ -294,6 +297,15 @@ export function ReportForm() {
 
   return (
     <form onSubmit={onSubmit} noValidate className={`${card} overflow-hidden`}>
+      {progress.pending && (
+        <ResumeDialog
+          savedAt={progress.pending.savedAt}
+          step={progress.pending.step}
+          onContinue={progress.resume}
+          onStartOver={progress.startOver}
+          onDismiss={progress.dismiss}
+        />
+      )}
       <div className="border-b border-sand-200 bg-sand-100 px-5 py-5 sm:px-8">
         <Stepper steps={steps} current={step} />
       </div>
@@ -317,16 +329,7 @@ export function ReportForm() {
 
         {step === DETAILS && (
           <>
-            <LocationField
-              query={addressQuery}
-              onQueryChange={setAddressQuery}
-              candidates={candidates}
-              selected={location}
-              onSelect={setLocation}
-              searching={searching}
-              error={errors.address}
-              onSearch={onSearchAddress}
-            />
+            <LocationField selected={location} onSelect={setLocation} error={errors.address} />
 
             {/* As in the original, the questions appear only after an address is verified. */}
             {location ? (

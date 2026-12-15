@@ -92,8 +92,39 @@ export function getForm(): Promise<FormDefinition> {
   return request("/api/form");
 }
 
-export function searchAddresses(query: string): Promise<AddressCandidate[]> {
-  return request(`/api/addresses?q=${encodeURIComponent(query)}`);
+/**
+ * Address matches from our backend; an empty list means nothing matched.
+ * Failures are told apart so the field can say what went wrong, and an
+ * aborted call rejects with the AbortError so stale searches can be ignored.
+ */
+export async function searchAddresses(query: string, signal?: AbortSignal): Promise<AddressCandidate[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api/addresses?q=${encodeURIComponent(query)}`, { signal });
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    throw new ApiError("Could not reach the address service. Check your connection and try again.");
+  }
+  const body = (await res.json().catch(() => ({}))) as {
+    data?: AddressCandidate[];
+    error?: string;
+    fields?: Record<string, string>;
+  };
+  if (res.status === 422) throw new ApiError(body.fields?.address ?? "Enter a longer street address.", body.fields);
+  if (!res.ok || !Array.isArray(body.data)) {
+    throw new ApiError("Address search is unavailable right now. Please try again in a moment.");
+  }
+  return body.data;
+}
+
+export function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** The city form only accepts addresses inside the City of Los Angeles. */
+export function isOutsideCity(candidate: AddressCandidate): boolean {
+  const inCity = candidate.inCity;
+  return inCity !== null && inCity !== undefined && String(inCity).trim().toUpperCase() !== "YES";
 }
 
 export function getSimilarRequests(latitude: number, longitude: number): Promise<SimilarRequests> {
