@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { La311Client } from "../clients/la311.client";
+import { AddressModel } from "../models/address.model";
 import { loadForm } from "../models/form.repository";
 import type { AppEnv } from "../types";
 import { ApiView } from "../views/api.view";
@@ -11,13 +12,17 @@ export const FormController = {
     return c.json(ApiView.form(await loadForm(c.env, c.executionCtx)));
   },
 
-  /** GET /api/addresses?q= — address candidates (upstream: validateOriginalAddress). */
+  /**
+   * GET /api/addresses?q= — address candidates (upstream: validateOriginalAddress).
+   * No match is 200 with an empty list; only a failing upstream is a 502.
+   */
   async addresses(c: Context<AppEnv>) {
     const query = (c.req.query("q") ?? "").trim();
     if (query.length < 3 || query.length > 200) {
       return c.json(ApiView.validationError({ address: "Enter between 3 and 200 characters." }), 422);
     }
-    const candidates = await new La311Client(c.env.LA311_ORIGIN).validateOriginalAddress(query);
+    const client = new La311Client(c.env.LA311_ORIGIN);
+    const candidates = await AddressModel.search(query, (text) => client.validateOriginalAddress(text));
     return c.json(ApiView.addresses(candidates));
   },
 
