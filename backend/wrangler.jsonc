@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "practice-form-backend",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "practice-form-db",
+      "database_id": "86698353-1d36-42b1-86e8-39104d2f7617",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Comma-separated list of origins allowed to call the API from a browser.
+    "ALLOWED_ORIGINS": "https://practice-form-frontend.crafto-dev.workers.dev,http://localhost:5173",
+    // Upstream service the backend calls on the form's behalf, and the request type it shows.
+    "LA311_ORIGIN": "https://myla311.lacity.gov",
+    "LA311_CASE_TYPE": "Illegal Dumping Item Pickup"
+  }
+}
