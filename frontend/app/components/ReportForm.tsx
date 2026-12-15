@@ -15,9 +15,11 @@ import {
   submitReport,
   visibleQuestions,
 } from "@/lib/api";
+import { useFormProgress } from "@/lib/useFormProgress";
 import { ContactStep } from "./ContactStep";
 import { LocationField } from "./LocationField";
 import { QuestionField } from "./QuestionField";
+import { ResumeDialog } from "./ResumeDialog";
 import { Stepper } from "./Stepper";
 
 /** Step names as the original form config uses them. */
@@ -27,6 +29,8 @@ const DETAILS = "Request Details";
 const SIMILAR = "Review Similar Request";
 const REVIEW = "Review & Submit";
 const FALLBACK_STEPS = [TYPE, CONTACT, DETAILS, SIMILAR, REVIEW];
+/** The steps a visitor moves through; these are the ones that appear in the URL. */
+const WIZARD_STEPS = [CONTACT, DETAILS, SIMILAR, REVIEW];
 
 const EMPTY_CONTACT: Contact = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
 const CONTACT_FIELDS = ["anonymous", "firstName", "lastName", "email", "phone", "extension"];
@@ -103,6 +107,29 @@ export function ReportForm() {
     headingRef.current?.focus();
   }, [step, reportId]);
 
+  // Step in the URL, saved progress in the browser, and the resume prompt.
+  const progress = useFormProgress({
+    form,
+    steps: WIZARD_STEPS,
+    detailsStep: DETAILS,
+    step,
+    setStep,
+    data: { contact, addressQuery, candidates, location, answers, similarSkipped },
+    emptyContact: EMPTY_CONTACT,
+    done: reportId !== null,
+    // The lookup result is not saved, so after a restore this step has nothing
+    // to show; the visitor lands on Request Details and Next runs it again.
+    isBlocked: (name) => name === SIMILAR && (!similar || similarSkipped),
+    restore: (draft) => {
+      setContact(draft.contact);
+      setAddressQuery(draft.addressQuery);
+      setCandidates(draft.candidates);
+      setLocation(draft.location);
+      setAnswers(draft.answers);
+      setSimilarSkipped(draft.similarSkipped);
+    },
+  });
+
   const shown = useMemo(
     () => (form ? visibleQuestions(form, answers).filter((q) => !q.hidden) : []),
     [form, answers],
@@ -113,6 +140,7 @@ export function ReportForm() {
   }
 
   function reset() {
+    progress.clear();
     setContact(EMPTY_CONTACT);
     setAnswers({});
     setAddressQuery("");
@@ -244,7 +272,7 @@ export function ReportForm() {
     );
   }
 
-  if (!form) {
+  if (!form || !progress.ready) {
     return (
       <div className={`${card} p-6`} aria-busy="true">
         <p className="sr-only" role="status">
@@ -294,6 +322,15 @@ export function ReportForm() {
 
   return (
     <form onSubmit={onSubmit} noValidate className={`${card} overflow-hidden`}>
+      {progress.pending && (
+        <ResumeDialog
+          savedAt={progress.pending.savedAt}
+          step={progress.pending.step}
+          onContinue={progress.resume}
+          onStartOver={progress.startOver}
+          onDismiss={progress.dismiss}
+        />
+      )}
       <div className="border-b border-sand-200 bg-sand-100 px-5 py-5 sm:px-8">
         <Stepper steps={steps} current={step} />
       </div>

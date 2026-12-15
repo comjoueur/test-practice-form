@@ -27,6 +27,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "test": "node --experimental-strip-types --test lib/*.test.mjs",
     "start": "wrangler dev --config dist/server/wrangler.json",
     "deploy": "vinext-cloudflare deploy --config dist/server/wrangler.json"
   }
