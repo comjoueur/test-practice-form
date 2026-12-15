@@ -105,11 +105,23 @@ export class La311Client {
     );
   }
 
-  /** Geocodes free-text addresses with the city locator. */
+  /**
+   * Geocodes free-text addresses with the city locator. Upstream answers
+   * isSuccess: false when the locator finds no match (for example a street
+   * address with no city), so that is an empty list here, not an error.
+   * Transport and framework failures still throw from execute().
+   */
   async validateOriginalAddress(address: string): Promise<UpstreamAddressCandidate[]> {
-    const raw = this.unwrap(await this.execute<string>("LA_AddressController", "validateOriginalAddress", { address }));
-    const parsed = (typeof raw === "string" ? JSON.parse(raw) : raw) as { candidates?: UpstreamAddressCandidate[] };
-    return parsed.candidates ?? [];
+    const envelope = await this.execute<unknown>("LA_AddressController", "validateOriginalAddress", { address });
+    if (!envelope?.isSuccess) return [];
+    const raw = envelope.response;
+    let parsed: { candidates?: UpstreamAddressCandidate[] } | null;
+    try {
+      parsed = typeof raw === "string" ? JSON.parse(raw) : (raw as typeof parsed);
+    } catch {
+      throw new UpstreamError("Upstream address response was not JSON.");
+    }
+    return Array.isArray(parsed?.candidates) ? parsed.candidates : [];
   }
 
   /**

@@ -11,7 +11,6 @@ import {
   type SimilarRequests,
   getForm,
   getSimilarRequests,
-  searchAddresses,
   submitReport,
   visibleQuestions,
 } from "@/lib/api";
@@ -28,7 +27,8 @@ const SIMILAR = "Review Similar Request";
 const REVIEW = "Review & Submit";
 const FALLBACK_STEPS = [TYPE, CONTACT, DETAILS, SIMILAR, REVIEW];
 
-const EMPTY_CONTACT: Contact = { anonymous: null, firstName: "", lastName: "", email: "", phone: "", extension: "" };
+// Anonymous by default: the contact fields stay hidden until the user answers "No".
+const EMPTY_CONTACT: Contact = { anonymous: true, firstName: "", lastName: "", email: "", phone: "", extension: "" };
 const CONTACT_FIELDS = ["anonymous", "firstName", "lastName", "email", "phone", "extension"];
 
 const primaryButton =
@@ -74,9 +74,6 @@ export function ReportForm() {
   const [similarSkipped, setSimilarSkipped] = useState(false);
   const [checkingSimilar, setCheckingSimilar] = useState(false);
   const [contact, setContact] = useState<Contact>(EMPTY_CONTACT);
-  const [addressQuery, setAddressQuery] = useState("");
-  const [candidates, setCandidates] = useState<AddressCandidate[] | null>(null);
-  const [searching, setSearching] = useState(false);
   const [location, setLocation] = useState<AddressCandidate | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [similar, setSimilar] = useState<SimilarRequests | null>(null);
@@ -115,8 +112,6 @@ export function ReportForm() {
   function reset() {
     setContact(EMPTY_CONTACT);
     setAnswers({});
-    setAddressQuery("");
-    setCandidates(null);
     setLocation(null);
     setErrors({});
     setFormError(null);
@@ -124,25 +119,6 @@ export function ReportForm() {
     setSimilarSkipped(false);
     setReportId(null);
     setStep(CONTACT);
-  }
-
-  async function onSearchAddress() {
-    setErrors((current) => ({ ...current, address: "" }));
-    setSearching(true);
-    setCandidates(null);
-    setLocation(null);
-    try {
-      const found = await searchAddresses(addressQuery.trim());
-      setCandidates(found);
-      if (found.length === 1) setLocation(found[0]);
-    } catch (error) {
-      setErrors((current) => ({
-        ...current,
-        address: error instanceof ApiError ? (error.fields.address ?? error.message) : "Address search failed.",
-      }));
-    } finally {
-      setSearching(false);
-    }
   }
 
   function validateStep(): Record<string, string> {
@@ -211,7 +187,8 @@ export function ReportForm() {
     setSubmitting(true);
     try {
       const report = await submitReport({
-        contact,
+        // Details typed before switching back to anonymous stay in state but are never sent.
+        contact: contact.anonymous ? EMPTY_CONTACT : contact,
         location: { address: location.address, latitude: location.latitude, longitude: location.longitude },
         answers,
       });
@@ -317,16 +294,7 @@ export function ReportForm() {
 
         {step === DETAILS && (
           <>
-            <LocationField
-              query={addressQuery}
-              onQueryChange={setAddressQuery}
-              candidates={candidates}
-              selected={location}
-              onSelect={setLocation}
-              searching={searching}
-              error={errors.address}
-              onSearch={onSearchAddress}
-            />
+            <LocationField selected={location} onSelect={setLocation} error={errors.address} />
 
             {/* As in the original, the questions appear only after an address is verified. */}
             {location ? (
